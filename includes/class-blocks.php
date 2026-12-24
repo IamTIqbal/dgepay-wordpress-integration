@@ -36,7 +36,7 @@ class DgePay_Blocks_Payment_Method extends AbstractPaymentMethodType {
                 'wp-html-entities',
                 'wp-i18n',
             ),
-            '1.0.0',
+            defined( 'DGEPAY_VERSION' ) ? DGEPAY_VERSION : '1.1.0',
             true
         );
 

@@ -6,6 +6,11 @@ This project is not affiliated with or endorsed by DGePay or Bangladesh Bank.
 
 > **Developer:** [Tamim Iqbal](https://tamimiqbal.com) — IT Manager & AI Developer
 
+> **⚠️ Security release 1.1.0:** version 1.0.0 trusted unverified payment
+> callbacks, so an unpaid order could be marked paid with a forged callback
+> request. Upgrade immediately and review past orders against DGePay
+> settlements. See [CHANGELOG.md](CHANGELOG.md).
+
 A WooCommerce payment gateway plugin for the **DGePay Payment Gateway API** (Bangladesh). Supports **bKash**, **Nagad**, and other MFS (Mobile Financial Service) providers through the DGePay payment aggregator.
 
 ## Table of Contents
@@ -26,6 +31,7 @@ A WooCommerce payment gateway plugin for the **DGePay Payment Gateway API** (Ban
 - [Gotchas & Troubleshooting](#gotchas--troubleshooting)
 - [Security Notes](#security-notes)
 - [Testing](#testing)
+- [Changelog](CHANGELOG.md)
 - [License](#license)
 
 ## Features
@@ -34,13 +40,14 @@ A WooCommerce payment gateway plugin for the **DGePay Payment Gateway API** (Ban
 - Classic Checkout and WooCommerce Blocks checkout supported
 - Secure API communication (signature + AES encryption)
 - Redirect-based payment flow with callback handling
-- Compatible with the latest WordPress and WooCommerce
+- Server-to-server payment verification before any order is credited
+- HPOS (custom order tables) compatible
 
 ## Requirements
 
 - WordPress 6.0+ (recommended)
 - WooCommerce 7.0+ (recommended)
-- PHP 7.4+ with cURL and OpenSSL enabled
+- PHP 8.0+ with cURL and OpenSSL enabled
 
 ## Installation
 
@@ -58,7 +65,9 @@ A WooCommerce payment gateway plugin for the **DGePay Payment Gateway API** (Ban
 - Add products to cart and proceed to checkout.
 - Select **DGePay** and place order.
 - Customer is redirected to DGePay for payment.
-- On return, the order is marked paid/cancelled/failed based on callback status.
+- On return, the plugin verifies the payment server-to-server with DGePay
+  (status, transaction ID, and amount) and only then marks the order paid.
+  Unverified callbacks never change an order's status.
 
 ## Laravel Integration
 
@@ -80,6 +89,15 @@ The callback endpoint is:
 
 `https://your-site.com/?wc-api=dgepay_callback`
 
+The callback arrives through the customer's browser and is **not**
+authenticated, so its parameters are used only to locate the transaction.
+The plugin then calls `getTransactionStatus()` server-to-server and
+credits the order only if the verified status is success, the verified
+`unique_txn_id` matches the value stored on the order, and the verified
+amount equals the order amount in minor units (paisa). Verified
+cancellations cancel the order; anything else leaves it unpaid for
+manual review.
+
 ### Check Transaction Status
 Available via the SDK methods in `includes/class-dgepay-sdk.php`.
 
@@ -91,8 +109,9 @@ Includes transaction ID generation and helper methods via the SDK.
 1. Customer checks out → DGePay selected.
 2. Plugin authenticates and creates payment.
 3. Customer pays on DGePay webview.
-4. DGePay redirects to callback.
-5. Order status updated in WooCommerce.
+4. DGePay redirects to the callback.
+5. Plugin verifies the transaction server-to-server with DGePay.
+6. Only a verified result updates the order status in WooCommerce.
 
 ## Status Codes
 
@@ -107,11 +126,18 @@ Includes transaction ID generation and helper methods via the SDK.
 
 ## Security Notes
 
+- Never trust the browser callback: this plugin credits orders only after
+  server-to-server verification (see Handle Callback above).
 - Do not hardcode credentials in files.
-- Use HTTPS for all callbacks and checkout pages.
+- Use HTTPS for all callbacks and checkout pages. The Base API URL must be
+  `https://`; the plugin rejects anything else.
+- Report vulnerabilities privately — see [SECURITY.md](SECURITY.md).
 
 ## Testing
 
+- `php tests/run.php` — standalone tests for the verification decision
+  logic (no WordPress install needed). CI runs these plus `php -l` on
+  PHP 8.0–8.4.
 - Use DGePay sandbox credentials where available.
 - Test Classic and Blocks checkout flows.
 
