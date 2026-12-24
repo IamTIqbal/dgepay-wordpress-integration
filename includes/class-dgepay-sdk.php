@@ -6,9 +6,17 @@
  * @developer Tamim Iqbal — IT Manager & AI Developer
  * @website   https://tamimiqbal.com
  * @license   MIT
+ *
+ * Bundled copy of the SDK from IamTIqbal/dgepay-php-client, including the
+ * v1.0.1 callback-verification security guidance. Keep in sync with that
+ * repo; do not edit payment logic here alone.
  */
 
 namespace DgePay;
+
+if ( ! \defined( 'ABSPATH' ) ) {
+    exit;
+}
 
 /**
  * DgePay Payment Gateway SDK for PHP
@@ -39,10 +47,15 @@ class DgePay
      */
     public function __construct(array $config)
     {
-        $this->clientId     = $config['client_id'] ?? '';
-        $this->clientSecret = $config['client_secret'] ?? '';
-        $this->apiKey       = $config['client_api_key'] ?? '';
-        $this->baseUrl      = rtrim($config['base_url'] ?? 'https://apiv2.dgepay.net/dipon/v3', '/');
+        $this->clientId     = trim((string) ($config['client_id'] ?? ''));
+        $this->clientSecret = trim((string) ($config['client_secret'] ?? ''));
+        $this->apiKey       = trim((string) ($config['client_api_key'] ?? ''));
+        $baseUrl            = trim((string) ($config['base_url'] ?? ''));
+        $this->baseUrl      = rtrim($baseUrl !== '' ? $baseUrl : 'https://apiv2.dgepay.net/dipon/v3', '/');
+
+        if (stripos($this->baseUrl, 'https://') !== 0) {
+            throw new \InvalidArgumentException('DGePay: base_url must start with https://');
+        }
 
         if (empty($this->clientId) || empty($this->clientSecret) || empty($this->apiKey)) {
             throw new \InvalidArgumentException('DGePay: client_id, client_secret, and client_api_key are required.');
@@ -313,6 +326,23 @@ class DgePay
      * Parse callback data and determine the payment outcome.
      *
      * Handles both encrypted (?data=...) and plain query-param callbacks.
+     *
+     * SECURITY WARNING: This result must NEVER be trusted on its own.
+     * This method only reads the parameters it is given. It does not
+     * authenticate them. The callback reaches your server through the
+     * customer's browser, and a plain (non-encrypted) query-param callback
+     * is not signed, so anyone can construct one that reports success.
+     *
+     * Before crediting an order, marking it paid, or granting access, you MUST
+     * confirm the payment server-to-server with getTransactionStatus() and check:
+     *   - the returned 'success' is true,
+     *   - DgePay::isSuccessStatus() on the returned data['status_code'],
+     *   - data['unique_txn_id'] matches your order, and
+     *   - data['amount'] matches the amount you stored for that order.
+     * Record only the verified response data (txn_number, payment_method,
+     * amount), not the values returned here.
+     *
+     * Use 'is_success' only to decide whether to run that verification.
      *
      * @param array $params The callback parameters (decrypted or raw query params).
      *
